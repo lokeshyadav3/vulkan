@@ -1,0 +1,169 @@
+#include "core/VulkanInstance.h"
+
+#include <GLFW/glfw3.h>
+#include <stdexcept>
+#include <iostream>
+#include <cstring>
+
+#ifndef NDEBUG
+static const std::vector<const char*> validationLayers = {
+    "VK_LAYER_KHRONOS_validation"
+};
+#endif
+
+// ------------------ Debug Callback ------------------
+
+#ifndef NDEBUG
+static VKAPI_ATTR VkBool32 VKAPI_CALL DebugCallback(
+    VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+    VkDebugUtilsMessageTypeFlagsEXT type,
+    const VkDebugUtilsMessengerCallbackDataEXT* callbackData,
+    void* userData)
+{
+    std::cerr << "Validation layer: " << callbackData->pMessage << std::endl;
+    return VK_FALSE;
+}
+#endif
+
+// ------------------ Constructor / Destructor ------------------
+
+VulkanInstance::VulkanInstance(const char* applicationName)
+    : m_ApplicationName(applicationName)
+{
+    CreateInstance();
+#ifndef NDEBUG
+    SetupDebugMessenger();
+#endif
+}
+
+VulkanInstance::~VulkanInstance()
+{
+#ifndef NDEBUG
+    if (m_DebugMessenger != VK_NULL_HANDLE)
+    {
+        auto func = (PFN_vkDestroyDebugUtilsMessengerEXT)
+            vkGetInstanceProcAddr(m_Instance, "vkDestroyDebugUtilsMessengerEXT");
+        if (func)
+        {
+            func(m_Instance, m_DebugMessenger, nullptr);
+        }
+    }
+#endif
+
+    if (m_Instance != VK_NULL_HANDLE)
+    {
+        vkDestroyInstance(m_Instance, nullptr);
+    }
+}
+
+// ------------------ Instance Creation ------------------
+
+void VulkanInstance::CreateInstance()
+{
+#ifndef NDEBUG
+    if (!CheckValidationLayerSupport())
+    {
+        throw std::runtime_error("Validation layers requested but not available");
+    }
+#endif
+
+    VkApplicationInfo appInfo{};
+    appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    appInfo.pApplicationName = m_ApplicationName;
+    appInfo.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
+    appInfo.pEngineName = "Custom Vulkan Engine";
+    appInfo.engineVersion = VK_MAKE_VERSION(1, 0, 0);
+    appInfo.apiVersion = VK_API_VERSION_1_3;
+
+    auto extensions = GetRequiredExtensions();
+
+    VkInstanceCreateInfo createInfo{};
+    createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    createInfo.pApplicationInfo = &appInfo;
+    createInfo.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
+    createInfo.ppEnabledExtensionNames = extensions.data();
+
+#ifndef NDEBUG
+    createInfo.enabledLayerCount =
+        static_cast<uint32_t>(validationLayers.size());
+    createInfo.ppEnabledLayerNames = validationLayers.data();
+#else
+    createInfo.enabledLayerCount = 0;
+#endif
+
+    if (vkCreateInstance(&createInfo, nullptr, &m_Instance) != VK_SUCCESS)
+    {
+        throw std::runtime_error("Failed to create Vulkan instance");
+    }
+}
+
+// ------------------ Debug Messenger ------------------
+
+#ifndef NDEBUG
+void VulkanInstance::SetupDebugMessenger()
+{
+    VkDebugUtilsMessengerCreateInfoEXT createInfo{};
+    createInfo.sType =
+        VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
+    createInfo.messageSeverity =
+        VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+        VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+    createInfo.messageType =
+        VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
+        VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+        VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+    createInfo.pfnUserCallback = DebugCallback;
+
+    auto func = (PFN_vkCreateDebugUtilsMessengerEXT)
+        vkGetInstanceProcAddr(m_Instance, "vkCreateDebugUtilsMessengerEXT");
+
+    if (!func ||
+        func(m_Instance, &createInfo, nullptr, &m_DebugMessenger) != VK_SUCCESS)
+    {
+        throw std::runtime_error("Failed to set up debug messenger");
+    }
+}
+#endif
+
+// ------------------ Helpers ------------------
+
+bool VulkanInstance::CheckValidationLayerSupport()
+{
+    uint32_t layerCount;
+    vkEnumerateInstanceLayerProperties(&layerCount, nullptr);
+
+    std::vector<VkLayerProperties> layers(layerCount);
+    vkEnumerateInstanceLayerProperties(&layerCount, layers.data());
+
+    for (const char* layerName : validationLayers)
+    {
+        bool found = false;
+        for (const auto& layer : layers)
+        {
+            if (strcmp(layerName, layer.layerName) == 0)
+            {
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            return false;
+    }
+    return true;
+}
+
+std::vector<const char*> VulkanInstance::GetRequiredExtensions()
+{
+    uint32_t glfwExtensionCount = 0;
+    const char** glfwExtensions =
+        glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
+
+    std::vector<const char*> extensions(
+        glfwExtensions, glfwExtensions + glfwExtensionCount);
+
+#ifndef NDEBUG
+    extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+#endif
+
+    return extensions;
+}
